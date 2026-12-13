@@ -49,7 +49,11 @@ def set_fold(piece, edge):
         return replace(piece, outline=drawn, marks=marks, half=None, half_marks=MultiLineString(), fold_edge=None)
     edge = (tuple(edge[0]), tuple(edge[1]))
     full, both = _unfold(drawn, marks, edge)
-    return replace(piece, outline=full, marks=both, half=drawn, half_marks=marks, fold_edge=edge)
+    grain = piece.grain_deg
+    if grain is None:  # no grainline found: a fold runs along the grain
+        (ax, ay), (bx, by) = edge
+        grain = math.degrees(math.atan2(by - ay, bx - ax))
+    return replace(piece, outline=full, marks=both, half=drawn, half_marks=marks, fold_edge=edge, grain_deg=grain)
 
 
 def join(upper, lower):

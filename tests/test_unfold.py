@@ -67,3 +67,19 @@ def test_slit_from_the_edge_is_a_mark():
     """The sleeve's placket slit runs 12 cm up from the hem."""
     sleeve = next(p for p in extract_pieces(JENSEN, "L") if p.name == "Sleeve")
     assert any(110 < m.length < 130 and m.distance(sleeve.outline.exterior) < 1 for m in sleeve.marks.geoms)
+
+
+TULIP = Path(__file__).parent.parent / "examples/Tulip top/WBM Tulip Top A0 Pattern.pdf"
+
+
+@pytest.mark.skipif(not TULIP.exists(), reason="example patterns are not in the repository")
+@pytest.mark.parametrize("size", ["0/30", "18/48", "24/54"])
+def test_tulip_grainlines(size):
+    """The front's 'cut 1 on fold' runs across the fold, which lies along the bottom of the sheet;
+    the cuff is cut on the bias, its arrow running into a corner."""
+    pieces = {p.name: p for p in extract_pieces(TULIP, size)}
+    front = pieces["Front"]
+    assert front.unfolded and abs((front.grain_deg + 90) % 180 - 90) < 1
+    assert pieces["Cuff"].grain_deg == pytest.approx(45, abs=1)
+    assert pieces["Back"].grain_deg == pytest.approx(0, abs=1)
+    assert abs(pieces["Collar"].grain_deg) == pytest.approx(90, abs=1)

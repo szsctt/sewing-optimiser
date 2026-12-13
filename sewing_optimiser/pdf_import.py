@@ -422,14 +422,16 @@ def _page_frame(points, page_w, page_h, edge=10):
 
 
 def _grain_from_arrow(shape, lines):
-    """Direction of the grainline drawn inside a piece: its longest straight line clear of the edge."""
-    inner = shape.buffer(-5)
+    """Direction of the grainline drawn inside a piece: its longest straight line whose middle is clear
+    of the edge (a bias arrow may run corner to corner, its ends touching the edge)."""
+    inner, within = shape.buffer(-5), shape.buffer(1)
     best = None
     for line in lines:
-        if len(line.coords) != 2 or line.length < 0.25 * max(shape.bounds[2] - shape.bounds[0],
+        if len(line.coords) != 2 or line.length < 0.2 * max(shape.bounds[2] - shape.bounds[0],
                                                           shape.bounds[3] - shape.bounds[1]):
             continue
-        if inner.contains(line) and (best is None or line.length > best.length):
+        if within.contains(line) and inner.contains(line.interpolate(0.5, normalized=True)) and \
+                (best is None or line.length > best.length):
             best = line
     if best is None:
         return None
@@ -555,15 +557,17 @@ def _unfold(outline, marks, fold_texts, grain_deg):
 
     The fold edge is the long straight edge closest to a fold label that runs
     along the grainline, or failing that, along a fold label on the edge, or
-    failing that, vertical on the page, or along any fold label. Text in the
-    middle of the piece, such as "cut 1 on fold", often runs across the fold.
+    failing that, vertical on the page, or along any fold label, or failing that,
+    the long straight edge closest to a fold label. Text in the middle of the
+    piece, such as "cut 1 on fold", often runs across the fold.
     A fold edge spans at least FOLD_SPAN of the piece: a short straight stretch
     of a curved side is not one (a piece drawn whole is left as it is).
     """
     coords = list(outline.simplify(0.1).exterior.coords)
     on_edge = [(c, d) for c, d in fold_texts if outline.exterior.distance(c) <= FOLD_TEXT_DIST]
     fold_texts = on_edge or fold_texts
-    passes = ([grain_deg] if grain_deg is not None else [], [d for _, d in on_edge], [90.0], [d for _, d in fold_texts])
+    passes = ([grain_deg] if grain_deg is not None else [], [d for _, d in on_edge], [90.0], [d for _, d in fold_texts],
+              None)  # None: any direction
     for directions in passes:
         best = None
         for a, b in zip(coords, coords[1:]):
@@ -573,7 +577,7 @@ def _unfold(outline, marks, fold_texts, grain_deg):
             if edge.length < max(MIN_FOLD_EDGE, FOLD_SPAN * (max(along) - min(along))):
                 continue
             angle = math.degrees(math.atan2(b[1] - a[1], b[0] - a[0]))
-            if not any(abs((angle - d + 90) % 180 - 90) < 3 for d in directions):
+            if directions is not None and not any(abs((angle - d + 90) % 180 - 90) < 3 for d in directions):
                 continue
             dist = min(edge.distance(c) for c, _ in fold_texts)
             if best is None or dist < best[0]:
@@ -584,8 +588,10 @@ def _unfold(outline, marks, fold_texts, grain_deg):
         return None
     _, a, b = best
     full = unary_union([outline, _reflect(outline, a, b)]).buffer(0.01).buffer(-0.01)
-    if full.geom_type != "Polygon":
+    parts = [g for g in getattr(full, "geoms", [full]) if g.area > 1]  # a fold edge a hair off straight leaves slivers
+    if len(parts) != 1:
         return None
+    full = parts[0]
     both = MultiLineString(list(marks.geoms) + list(_reflect(marks, a, b).geoms)) if not marks.is_empty else marks
     return full, both, (a, b)
 
